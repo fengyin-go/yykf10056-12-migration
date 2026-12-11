@@ -77,3 +77,18 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 迁移切换（田块 / 灌溉两本台账）
+
+田块登记与灌溉安排两本台账已从「每模块一段 JSON」迁移到「逐条保存」的新版存量结构，
+其余模块仍用原结构。迁移由 `backend/app/migration.py` 分四步（copy → reconcile →
+verify → switch）执行，每步独立落库，中断后可续迁、重复执行幂等。
+
+- `GET /api/migration/checklist`：迁移切换核对联，说明两本台账各处于哪一步、何时可以继续用。
+- `POST /api/migration/run`：执行或续迁迁移（可按模块、按步骤）。
+- 切换窗口内：已有记录的确认双写留痕、已实放不回退；新登记转入待办并告知经办去向，
+  切换完成后按序补办；一次灌溉确认只计一次实放账（`GET /api/migration/release-ledger` 可核对）。
+- 原田块号、灌溉单号和备注迁移后仍可从原页面检索；田块查灌溉按原田块号精确匹配。
+
+详见 `docs/migration-switchover-checklist.md`。场景验收脚本：
+`backend/.venv/bin/python backend/tests/test_migration_scenario.py`。

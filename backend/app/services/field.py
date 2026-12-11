@@ -34,14 +34,24 @@ class FieldService(BaseModuleService):
         }
 
     def match_water_sources(self, field_id: int) -> dict:
-        """地块 → 灌溉水源匹配：查找服务于该地块的灌溉方案。"""
+        """地块 → 灌溉水源匹配：按原田块号精确匹配同一次交接迁移过来的灌溉结果。
+
+        Q-2 与 Q-20 这类相邻田块号必须各查各的，不能用包含匹配互相串单。
+        """
         from app.store import store
         field = store.find(self.MODULE, field_id)
         if not field:
             return {"ok": False, "error": f"田块 {field_id} 不存在"}
-        field_code = field.get("田块编号", "")
+        field_code = str(field.get("田块编号", "") or "").strip()
         irrigates = store.rows("irrigate")
-        related = [i for i in irrigates if field_code.casefold() in (i.get("登记编号", "").casefold())]
+        related = [
+            i for i in irrigates
+            if field_code
+            and field_code.casefold() in (
+                str(i.get("登记编号", "")).casefold(),
+                str(i.get("田块编号", "")).casefold(),
+            )
+        ]
         return {
             "ok": True,
             "field_code": field_code,

@@ -44,9 +44,30 @@ class BaseModuleService:
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
 
-    def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
+    def create_entry(self, values: dict[str, Any]) -> dict[str, Any]:
+        if store.in_switchover(self.MODULE):
+            # 迁移切换窗口内不能立即接新单：转入待办，让经办知道在等、去了哪份待办
+            todo_id = store.queue_todo(self.MODULE, "create", values)
+            return {
+                "ok": True,
+                "queued": True,
+                "waiting": True,
+                "todo_id": todo_id,
+                "entry": None,
+                "message": (
+                    f"迁移切换中，{self.ENTITY}暂时不能立即登记；"
+                    f"请求已转入待办 #{todo_id}（等待中），切换完成后按序补办"
+                ),
+            }
         with store.edit(self.MODULE):
-            return self._create_entry(values)
+            entry, missing = self._create_entry(values)
+        if missing:
+            return {
+                "ok": False,
+                "message": f"缺少必填字段：{'、'.join(missing)}",
+                "entry": None,
+            }
+        return {"ok": True, "message": f"{self.ENTITY}已登记", "entry": entry}
 
     def _create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
         missing = [

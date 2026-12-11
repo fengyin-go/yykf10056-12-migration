@@ -19,6 +19,10 @@ class ActionResult(BaseModel):
     ok: bool
     message: str
     entry: dict[str, Any] | None = None
+    # 迁移切换窗口内不能立即受理时：请求转入待办并告知经办去向
+    queued: bool = False
+    waiting: bool = False
+    todo_id: int | None = None
 
 
 class EntryPayload(BaseModel):

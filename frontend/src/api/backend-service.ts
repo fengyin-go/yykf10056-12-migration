@@ -1,6 +1,6 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type { ActionResult, EntryRow, MigrationChecklist, OverviewResult, PageResult } from '@/data/types'
 
 export { moduleMeta }
 
@@ -66,6 +66,13 @@ export async function downloadEntries(
 export async function loadOverview(): Promise<OverviewResult> {
   const response = await request('/api/overview')
   if (!response.ok) throw new Error('运营概览读取失败')
+  return await response.json()
+}
+
+/** 迁移切换核对联：两本台账各处于哪一步、何时可以继续用 */
+export async function fetchMigrationChecklist(): Promise<MigrationChecklist> {
+  const response = await request('/api/migration/checklist')
+  if (!response.ok) throw new Error('迁移切换核对联读取失败')
   return await response.json()
 }
 

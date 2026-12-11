@@ -22,6 +22,17 @@
       </article>
     </div>
 
+    <aside v-if="migrationLedger" class="migration-banner" data-testid="migration-checklist">
+      <strong>迁移切换核对联</strong>
+      <span>{{ migrationLedger.ledger }}：{{ migrationLedger.usage_note }}</span>
+      <span v-if="migrationLedger.waiting_todos.length" class="migration-waiting">
+        等待中的待办：#{{ migrationLedger.waiting_todos.map((todo) => todo.id).join('、#') }}
+      </span>
+      <span v-if="migrationLedger.release_count !== null">
+        实放账 {{ migrationLedger.release_count }} 笔
+      </span>
+    </aside>
+
     <p class="status-legend">
       <span v-for="item in statusSummary" :key="item.status" class="legend-item">
         {{ item.status }}：{{ item.count }}
@@ -88,6 +99,7 @@
 
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
+      <span v-if="noticeMessage" class="notice-text" data-testid="action-notice">{{ noticeMessage }}</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
 
@@ -112,20 +124,23 @@ import { computed, onMounted, ref } from 'vue'
 import {
   createEntry,
   downloadEntries,
+  fetchMigrationChecklist,
   listEntries,
   moduleMeta,
   runAction as applyAction,
   CROSS_MODULE_MAP,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { EntryRow, MigrationLedger } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
+const noticeMessage = ref('')
 const filters = ref<Record<string, string>>({})
-const filterFields = meta.fields.slice(0, 3)
+// 原页面全部字段都可检索：田块号、灌溉单号、备注都要能查到
+const filterFields = meta.fields
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
@@ -167,11 +182,14 @@ function openCreate() {
 async function submitCreate() {
   creating.value = true
   errorMessage.value = ''
+  noticeMessage.value = ''
   try {
     const result = await createEntry(meta.key, createValues.value)
     if (!result.ok) throw new Error(result.message)
+    // 迁移切换窗口内可能转入待办：把去向告诉经办
+    noticeMessage.value = result.message
     showCreate.value = false
-    await reload()
+    await Promise.all([reload(), reloadMigration()])
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '登记失败'
   } finally {
@@ -181,10 +199,12 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  noticeMessage.value = ''
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
-    await reload()
+    noticeMessage.value = result.message
+    await Promise.all([reload(), reloadMigration()])
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
   }
@@ -204,7 +224,28 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+onMounted(() => {
+  void reload()
+  void reloadMigration()
+})
+
+// ---- 迁移切换核对联（田块登记 / 灌溉安排两本台账） ----
+const MIGRATION_MODULES = ['field', 'irrigate']
+const migrationLedger = ref<MigrationLedger | null>(null)
+
+async function reloadMigration() {
+  if (!MIGRATION_MODULES.includes(props.moduleKey)) {
+    migrationLedger.value = null
+    return
+  }
+  try {
+    const checklist = await fetchMigrationChecklist()
+    migrationLedger.value =
+      checklist.ledgers.find((ledger) => ledger.module === props.moduleKey) ?? null
+  } catch {
+    migrationLedger.value = null
+  }
+}
 
 // ---- 跨模块联动 ----
 import { request } from '@/api/client'
